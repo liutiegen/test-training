@@ -116,8 +116,10 @@ def main() -> int:
         if not torch.cuda.is_available():
             raise RuntimeError("no CUDA device visible; refusing to run a GPU eval on CPU")
 
-        # the read-only input mount is ossfs -> copy onto local disk
-        if model_path.startswith("/data"):
+        # The read-only input mount is ossfs -> copy onto local disk. Any ossfs
+        # path needs staging, not just /data: the merged checkpoint lands under
+        # /output, and mmapping 15 GB straight off ossfs is far slower.
+        if model_path.startswith(("/data", "/output")):
             model_path = stage_model(model_path)
             status["model_path"] = model_path
             write_json(status_path, status)

@@ -25,7 +25,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: worker
-          image: test-acr-business-registry-vpc.cn-shanghai.cr.aliyuncs.com/test-llm-compressor/repo-training:train-v5
+          image: test-acr-business-registry-vpc.cn-shanghai.cr.aliyuncs.com/test-llm-compressor/repo-training:train-v6
           imagePullPolicy: IfNotPresent
           env:
             - name: MODE

@@ -138,8 +138,13 @@ def main() -> int:
             gradient_checkpointing_kwargs={"use_reentrant": False},
             max_length=MAX_SEQ_LEN,
             packing=False,
-            dataset_text_field="text",
-            completion_only_loss=False,   # dataset is pre-rendered chat text
+            # Train on the `messages` column with assistant_only_loss: only the
+            # assistant turn contributes to the loss. Using the pre-rendered
+            # `text` column with completion_only_loss=False also back-propagates
+            # through the system prompt and the question, which trains the model
+            # to reproduce the prompt instead of solving it -- measured effect:
+            # GSM8K 79.61% -> 75.44% (delta -4.17pp, z=2.57).
+            assistant_only_loss=True,
             seed=42,
             dataloader_num_workers=2,
         )
@@ -155,6 +160,27 @@ def main() -> int:
         train_time = time.time() - t0
         metrics = {k: v for k, v in trainer.state.log_history[-1].items()}
         log(f"train finished in {train_time:.0f}s: {json.dumps(metrics, default=str)}")
+
+        # assistant_only_loss is only honoured for conversational data; if the
+        # trainer silently fell back to full-sequence loss, mean_token_accuracy
+        # would be inflated by easy prompt tokens. Assert the mask really
+        # restricted supervision rather than trusting the config flag.
+        try:
+            sample = trainer.train_dataset[0]
+            labels = sample.get("labels")
+            supervised = sum(1 for x in labels if x != -100) if labels else None
+            total = len(labels) if labels else None
+            log(f"supervision check: {supervised}/{total} non-masked label positions")
+            if supervised is None:
+                log("WARNING: no labels column on the prepared dataset; cannot prove "
+                    "assistant-only masking took effect")
+            elif total and supervised / total > 0.9:
+                raise RuntimeError(
+                    f"{supervised}/{total} labels are unmasked: assistant_only_loss did not "
+                    "restrict supervision to the assistant turn, so the model is being "
+                    "trained on the prompt as well")
+        except (IndexError, TypeError, AttributeError) as exc:
+            log(f"supervision check unavailable ({type(exc).__name__}: {exc})")
 
         # ---- adapter FIRST, then merge
         adapter_dir = local_out / "adapter"

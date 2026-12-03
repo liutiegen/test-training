@@ -41,9 +41,12 @@ PHASES = [
     }),
     ("finetuned", 12, ["/workspace/src/eval/evaluate.py"], {
         "LABEL": "finetuned", "OUT_DIR": "/output/finetuned",
-        # the merged checkpoint, not the adapter: evaluating through the
-        # adapter keeps peft in the inference path where backend support varies
-        "MODEL_PATH": "/data/sft_lora/merged_model",
+        # The merged checkpoint lives under /output (that is where SFT wrote it),
+        # not under /data. Pointing at /data/sft_lora/merged_model raises
+        # FileNotFoundError 3.6s into the phase -- after the ~35 min of training
+        # that produced the model. Both /data and /output are ossfs mounts, so
+        # the staging copy still applies.
+        "MODEL_PATH": "/output/sft_lora/merged_model",
     }),
     ("compare", 13, ["/workspace/src/eval/compare.py"], {}),
 ]
