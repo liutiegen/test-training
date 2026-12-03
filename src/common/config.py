@@ -58,7 +58,7 @@ ACR_INSTANCE_ID = "cri-49hkfmbw85y3jjt4"
 ACR_NAMESPACE = "test-llm-compressor"
 ACR_REPO = "repo-training"
 ACR_REPO_ID = "crr-p2i8jisoxufmy3qk"
-IMAGE_TAG = os.environ.get("TT_IMAGE_TAG", "train-v3")
+IMAGE_TAG = os.environ.get("TT_IMAGE_TAG", "train-v4")
 
 # cluster provisioned for this run (rg-task-03, cn-shanghai)
 CLUSTER_ID = "ca33852a01f67487f86d63e550f1ce6be"

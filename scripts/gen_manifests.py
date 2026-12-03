@@ -98,19 +98,23 @@ def job(name: str, mode: str, env: dict, command=None, gpus: int = 1,
                "          operator: Exists\n"
                "          effect: NoSchedule\n")
     if mounts == "all":
+        # ONE scratch volume at /tmp: staging the base model, the merged model,
+        # the HF cache and the writable bench-cache copy all live under /tmp.
+        # Two 90Gi emptyDirs summed to 180Gi against ~173Gi of allocatable
+        # ephemeral-storage, which evicts the Pod mid-run.
         volume_mounts = """          volumeMounts:
             - {name: data, mountPath: /data, readOnly: true}
             - {name: output, mountPath: /output}
             - {name: bench, mountPath: /bench_cache, readOnly: true}
             - {name: shm, mountPath: /dev/shm}
-            - {name: scratch, mountPath: /tmp/model}
-            - {name: scratch2, mountPath: /tmp/sft_out}"""
+            - {name: scratch, mountPath: /tmp}"""
     elif mounts == "output":
         volume_mounts = """          volumeMounts:
             - {name: output, mountPath: /output}"""
     else:
         volume_mounts = ""
     limits = f'              nvidia.com/gpu: {gpus}\n' if gpus else ""
+    scratch = empty_dir_gb
     volumes = ""
     if mounts == "all":
         volumes = """      volumes:
@@ -127,14 +131,13 @@ def job(name: str, mode: str, env: dict, command=None, gpus: int = 1,
           emptyDir:
             medium: Memory
             sizeLimit: 8Gi
+        # ~15 GB base model + ~15 GB merged model + HF cache live here, so the
+        # limit must clear those plus headroom, and stay under the node's
+        # allocatable ephemeral-storage (173 GiB on gn7t-c16g1.4xlarge).
         - name: scratch
           emptyDir:
             sizeLimit: %dGi
-          # model staging: 7B bf16 checkpoint = ~15 GB on local disk
-        - name: scratch2
-          emptyDir:
-            sizeLimit: %dGi
-""" % (empty_dir_gb, empty_dir_gb)
+""" % empty_dir_gb
     elif mounts == "output":
         volumes = """      volumes:
         - name: output
@@ -172,9 +175,11 @@ spec:
             requests:
               cpu: "{cpu}"
               memory: {memory}
+              ephemeral-storage: "{scratch}Gi"
             limits:
 {limits}              cpu: "{cpu}"
               memory: {memory}
+              ephemeral-storage: "{scratch}Gi"
 {volume_mounts}
 {volumes}"""
 

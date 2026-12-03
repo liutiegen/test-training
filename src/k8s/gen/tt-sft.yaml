@@ -25,7 +25,7 @@ spec:
           effect: NoSchedule
       containers:
         - name: worker
-          image: test-acr-business-registry-vpc.cn-shanghai.cr.aliyuncs.com/test-llm-compressor/repo-training:train-v3
+          image: test-acr-business-registry-vpc.cn-shanghai.cr.aliyuncs.com/test-llm-compressor/repo-training:train-v4
           imagePullPolicy: IfNotPresent
           env:
             - name: MODE
@@ -36,17 +36,18 @@ spec:
             requests:
               cpu: "12"
               memory: 48Gi
+              ephemeral-storage: "80Gi"
             limits:
               nvidia.com/gpu: 1
               cpu: "12"
               memory: 48Gi
+              ephemeral-storage: "80Gi"
           volumeMounts:
             - {name: data, mountPath: /data, readOnly: true}
             - {name: output, mountPath: /output}
             - {name: bench, mountPath: /bench_cache, readOnly: true}
             - {name: shm, mountPath: /dev/shm}
-            - {name: scratch, mountPath: /tmp/model}
-            - {name: scratch2, mountPath: /tmp/sft_out}
+            - {name: scratch, mountPath: /tmp}
       volumes:
         - name: data
           persistentVolumeClaim:
@@ -61,10 +62,9 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 8Gi
+        # ~15 GB base model + ~15 GB merged model + HF cache live here, so the
+        # limit must clear those plus headroom, and stay under the node's
+        # allocatable ephemeral-storage (173 GiB on gn7t-c16g1.4xlarge).
         - name: scratch
-          emptyDir:
-            sizeLimit: 80Gi
-          # model staging: 7B bf16 checkpoint = ~15 GB on local disk
-        - name: scratch2
           emptyDir:
             sizeLimit: 80Gi
