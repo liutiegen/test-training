@@ -220,6 +220,14 @@ metadata:
     for name, mode, env, kwargs in jobs:
         (out / f"{name}.yaml").write_text(HEADER + job(f"{name}-{tag}", mode, env,
                                                        image=args.image, **kwargs))
+
+    # single-Pod pipeline: baseline -> sft -> finetuned -> compare in sequence,
+    # so exactly one GPU node exists for exactly as long as the run takes.
+    pipeline = job(f"tt-pipeline-{tag}", "pipeline", {},
+                   command=["python3", "/workspace/src/run_pipeline.py"],
+                   gpus=1, cpu="12", memory="56Gi", node_selector=selector,
+                   image=args.image, empty_dir_gb=90)
+    (out / f"tt-pipeline.yaml").write_text(HEADER + pipeline)
     print(f"wrote manifests to {out}")
     for f in sorted(out.glob("*.yaml")):
         print("  ", f.name)

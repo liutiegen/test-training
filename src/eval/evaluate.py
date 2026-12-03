@@ -124,9 +124,22 @@ def main() -> int:
         AutoTokenizer.from_pretrained(model_path)      # tokenizer sanity, cheap
 
         backends = [args.backend] if args.backend != "auto" else ["vllm", "hf"]
+        # /bench_cache is a read-only OSS mount; `datasets` writes a .lock next
+        # to each arrow file and fails on a read-only filesystem. Copy it to
+        # local disk once (a few MB) and point the cache at the writable copy.
+        bench_src = Path("/bench_cache")
+        bench_local = Path("/tmp/bench_cache")
+        if bench_src.is_dir() and not bench_local.exists():
+            import shutil as _sh
+            t0 = time.time()
+            _sh.copytree(bench_src, bench_local)
+            log(f"copied bench cache {bench_src} -> {bench_local} in {time.time()-t0:.0f}s")
+        elif bench_src.is_dir() and bench_local.exists():
+            log(f"bench cache already staged at {bench_local}")
+
         env = {
             "HF_HOME": "/tmp/hf",
-            "HF_DATASETS_CACHE": "/bench_cache",
+            "HF_DATASETS_CACHE": str(bench_local if bench_src.is_dir() else bench_src),
             "HF_DATASETS_OFFLINE": "1",
             "HF_HUB_OFFLINE": "1",
             "TOKENIZERS_PARALLELISM": "false",
