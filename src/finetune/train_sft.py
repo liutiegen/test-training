@@ -175,7 +175,10 @@ def main() -> int:
             log(f"supervision check: {supervised}/{total} non-masked label positions")
             prompt_tokens = len(trainer.processing_class(
                 ds[0]["prompt"], add_special_tokens=False)["input_ids"])
-            log(f"prompt tokens for row 0: {prompt_tokens}")
+            completion_tokens = len(trainer.processing_class(
+                ds[0]["completion"], add_special_tokens=False)["input_ids"])
+            log(f"row 0: prompt={prompt_tokens} completion={completion_tokens} "
+                f"labels={total} supervised={supervised}")
             if supervised is None:
                 log("WARNING: no labels column on the prepared dataset; cannot prove "
                     "completion-only masking took effect")
@@ -184,10 +187,14 @@ def main() -> int:
                     f"{supervised}/{total} labels are unmasked: completion_only_loss did "
                     "not restrict supervision to the completion, so the model is being "
                     "trained on the prompt as well")
-            elif total and supervised >= prompt_tokens:
+            elif supervised is not None and abs(supervised - completion_tokens) > 2:
+                # The supervised span must equal the completion length. Comparing
+                # it against the prompt length instead is wrong: a completion is
+                # routinely longer than its prompt, so `supervised >= prompt` is
+                # normal and killed a perfectly good 35-minute run.
                 raise RuntimeError(
-                    f"{supervised} supervised positions >= {prompt_tokens} prompt tokens: "
-                    "the prompt is still part of the loss")
+                    f"supervised positions ({supervised}) do not match the completion "
+                    f"length ({completion_tokens}): the masking boundary is wrong")
         except (IndexError, TypeError, AttributeError, KeyError) as exc:
             log(f"supervision check unavailable ({type(exc).__name__}: {exc})")
 
