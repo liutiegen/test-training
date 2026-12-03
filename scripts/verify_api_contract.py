@@ -109,6 +109,32 @@ def cli_flags_used(path: Path) -> list[tuple[int, str]]:
     return out
 
 
+def probe_symbol_problems(text: str) -> list[str]:
+    """Cross-check the probe's (module, attribute) tuples against vendored source.
+
+    The probe is the last gate before a GPU node is billed, so an assertion
+    that names a symbol which does not exist (`VLLMModel` for lm-eval's vLLM
+    backend, which is `VLLM`) turns a healthy image into a red light. Read the
+    names out of the probe and verify each one against the module file.
+    """
+    problems = []
+    for m in re.finditer(r'\("(lm_eval[\w.]*)",\s*"([A-Za-z_]\w*)"\)', text):
+        module, attr = m.group(1), m.group(2)
+        rel = module.replace(".", "/") + ".py"
+        for root in (COMPRESS / "lm-evaluation-harness", VENDOR):
+            path = root / rel
+            if path.exists():
+                break
+        else:
+            problems.append(f"probe names {module}, whose source was not found")
+            continue
+        if not re.search(rf"^class {attr}\b", path.read_text(), re.M):
+            real = re.findall(r"^class (\w+)", path.read_text(), re.M)[:6]
+            problems.append(f"probe asserts {module}.{attr} which does not exist "
+                            f"(classes present: {real})")
+    return problems
+
+
 def backend_problems(text: str) -> list[str]:
     problems = []
     for backend, (path, marker) in LM_EVAL_MODELS.items():
@@ -140,6 +166,7 @@ def check(path: Path, verbose: bool = True) -> list[str]:
             problems.append(f"{path.name}:{line} lm_eval flag {flag} not declared")
 
     problems += backend_problems(path.read_text())
+    problems += probe_symbol_problems(path.read_text())
     if verbose:
         print(f"checked {path}: {len(problems)} problem(s)")
         for p in problems:

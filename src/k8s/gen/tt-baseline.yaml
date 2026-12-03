@@ -18,14 +18,14 @@ spec:
       imagePullSecrets:
         - name: acr-cred
       nodeSelector:
-        "aliyun.accelerator/nvidia_name": "NVIDIA-A10"
+        "aliyun.accelerator/nvidia_name": "NVIDIA-GeForce-RTX-3090"
       tolerations:
         - key: nvidia.com/gpu
           operator: Exists
           effect: NoSchedule
       containers:
         - name: worker
-          image: test-acr-business-registry.cn-shanghai.cr.aliyuncs.com/test-llm-compressor/repo-training:train-v1
+          image: test-acr-business-registry-vpc.cn-shanghai.cr.aliyuncs.com/test-llm-compressor/repo-training:train-v2
           imagePullPolicy: IfNotPresent
           env:
             - name: MODE

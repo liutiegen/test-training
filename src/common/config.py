@@ -58,13 +58,25 @@ ACR_INSTANCE_ID = "cri-49hkfmbw85y3jjt4"
 ACR_NAMESPACE = "test-llm-compressor"
 ACR_REPO = "repo-training"
 ACR_REPO_ID = "crr-p2i8jisoxufmy3qk"
-IMAGE_TAG = os.environ.get("TT_IMAGE_TAG", "train-v1")
-IMAGE = f"{ACR_REGISTRY}/{ACR_NAMESPACE}/{ACR_REPO}:{IMAGE_TAG}"
+IMAGE_TAG = os.environ.get("TT_IMAGE_TAG", "train-v2")
+
+# cluster provisioned for this run (rg-task-03, cn-shanghai)
+CLUSTER_ID = "ca33852a01f67487f86d63e550f1ce6be"
+GPU_NODEPOOL_ID = "npae61910ae8dd44679ca366c6935e9728"
+NODE_VSWITCH_ID = "vsw-uf6eyrq1mnouquvl05o2b"
+POD_VSWITCH_ID = "vsw-uf6vz8eof4qic947xykh1"
+VPC_ID = "vpc-uf60rmh8tz5wdtl4kwrdx"
+# nodes live in the ACR-linked VPC, so the -vpc endpoint is the right one:
+# 37 ms vs 1.07 s to the public host, and the public path throttles a 10 GB pull
+# to tens of minutes. Keep ACR_REGISTRY for build-time references only.
+IMAGE = f"{ACR_REGISTRY_VPC}/{ACR_NAMESPACE}/{ACR_REPO}:{IMAGE_TAG}"
 
 # ---------------------------------------------------------------- k8s
 K8S_NAMESPACE = "tt"
-GPU_INSTANCE_TYPE = "ecs.gn7i-c16g1.4xlarge"   # 1x A10 24G, 16 vCPU, 60G RAM
-GPU_NODE_SELECTOR = {"aliyun.accelerator/nvidia_name": "NVIDIA-A10"}
+GPU_INSTANCE_TYPE = "ecs.gn7t-c16g1.4xlarge"   # 1x RTX 3090 24G (sm86), 16 vCPU, 94G RAM
+# actual label read off a Ready node: gn7t reports RTX 3090, not the marketing
+# name "G39"/"A10"; a stale selector leaves every Pod Pending silently.
+GPU_NODE_SELECTOR = {"aliyun.accelerator/nvidia_name": "NVIDIA-GeForce-RTX-3090"}
 
 
 def oss_uri(prefix: str) -> str:

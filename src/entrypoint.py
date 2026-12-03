@@ -34,8 +34,9 @@ def probe() -> int:
     """Import exactly what the pipeline imports, inside the real image.
 
     `import lm_eval` succeeding while `from lm_eval.models.vllm_causallms import
-    VLLMModel` raises is the gap this closes; a CPU pod runs it before any GPU
-    node is scaled out.
+    VLLM` raises is the gap this closes; a CPU pod runs it before any GPU
+    node is scaled out. The class name is `VLLM`, not `VLLMModel` -- a probe
+    that asserts the wrong name fails against a perfectly good image.
     """
     import importlib
 
@@ -46,7 +47,7 @@ def probe() -> int:
         ("trl", "SFTTrainer"), ("trl", "SFTConfig"),
         ("trl", "GRPOConfig"), ("trl", "GRPOTrainer"),
         ("lm_eval", None),
-        ("lm_eval.models.vllm_causallms", "VLLMModel"),
+        ("lm_eval.models.vllm_causallms", "VLLM"),
         ("lm_eval.models.huggingface", "HFLM"),
     ]
     failures = []
