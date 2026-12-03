@@ -38,8 +38,12 @@ def run_lm_eval(backend: str, model_path: str, out_dir: Path, limit,
                       f"gpu_memory_utilization=0.85,max_model_len=4096,"
                       f"tensor_parallel_size=1,enforce_eager=False")
     else:
-        model_args = (f"pretrained={model_path},dtype=auto,"
-                      f"device=cuda:0,parallelize=False")
+        # pass device only ONCE. The harness injects `device` from its global
+        # --device default into create_from_arg_obj, so also putting it in
+        # --model_args yields
+        #   HFLM() got multiple values for keyword argument 'device'
+        # which fails in ~10s and looks like an OOM if you only read the phase.
+        model_args = f"pretrained={model_path},dtype=auto,batch_size=auto"
     cmd = [
         sys.executable, "-m", "lm_eval",
         "--model", backend,
@@ -88,7 +92,8 @@ def main() -> int:
     ap.add_argument("--label", default=os.environ.get("LABEL", "baseline"))
     ap.add_argument("--backend", default=os.environ.get("BACKEND", "auto"),
                     choices=["auto", "vllm", "hf"])
-    ap.add_argument("--limit", type=int, default=EVAL_LIMIT)
+    ap.add_argument("--limit", type=int,
+                    default=int(os.environ["LIMIT"]) if os.environ.get("LIMIT") else EVAL_LIMIT)
     ap.add_argument("--fewshot", type=int, default=EVAL_FEWSHOT)
     args = ap.parse_args()
 
@@ -124,24 +129,31 @@ def main() -> int:
         AutoTokenizer.from_pretrained(model_path)      # tokenizer sanity, cheap
 
         backends = [args.backend] if args.backend != "auto" else ["vllm", "hf"]
-        # /bench_cache is a read-only OSS mount; `datasets` writes a .lock next
-        # to each arrow file and fails on a read-only filesystem. Copy it to
-        # local disk once (a few MB) and point the cache at the writable copy.
+        # Dataset cache: the offline HF cache layout is version-specific and the
+        # one staged in OSS was written by an older `datasets`, so `datasets`
+        # could not recognise it and fell back to a Hub lookup ->
+        # "Couldn't reach 'openai/gsm8k' on the Hub (OfflineModeIsEnabled)".
+        # The node can reach hf-mirror.com (200) but not huggingface.co, so the
+        # reliable path is: allow downloads, point HF_ENDPOINT at the mirror,
+        # and let `datasets` populate the cache itself. HF_HOME/datasets is the
+        # location it actually inspects; HF_DATASETS_CACHE alone is not enough.
+        hf_home = Path("/tmp/hf")
+        (hf_home / "datasets").mkdir(parents=True, exist_ok=True)
         bench_src = Path("/bench_cache")
-        bench_local = Path("/tmp/bench_cache")
-        if bench_src.is_dir() and not bench_local.exists():
+        if bench_src.is_dir() and any(bench_src.iterdir()):
+            # seed the cache so the mirror is only consulted on a miss
             import shutil as _sh
             t0 = time.time()
-            _sh.copytree(bench_src, bench_local)
-            log(f"copied bench cache {bench_src} -> {bench_local} in {time.time()-t0:.0f}s")
-        elif bench_src.is_dir() and bench_local.exists():
-            log(f"bench cache already staged at {bench_local}")
+            _sh.copytree(bench_src, hf_home / "datasets", dirs_exist_ok=True)
+            log(f"seeded dataset cache from /bench_cache in {time.time()-t0:.0f}s")
 
         env = {
-            "HF_HOME": "/tmp/hf",
-            "HF_DATASETS_CACHE": str(bench_local if bench_src.is_dir() else bench_src),
-            "HF_DATASETS_OFFLINE": "1",
-            "HF_HUB_OFFLINE": "1",
+            "HF_HOME": str(hf_home),
+            "HF_DATASETS_CACHE": str(hf_home / "datasets"),
+            "HF_ENDPOINT": os.environ.get("HF_ENDPOINT", "https://hf-mirror.com"),
+            "HF_HUB_ENABLE_HF_TRANSFER": "0",
+            "HF_HUB_OFFLINE": "0",
+            "HF_DATASETS_OFFLINE": "0",
             "TOKENIZERS_PARALLELISM": "false",
             "VLLM_WORKER_MULTIPROC_METHOD": "spawn",
             "PYTHONUNBUFFERED": "1",

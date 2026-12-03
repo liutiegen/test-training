@@ -14,8 +14,8 @@ ARG PIP_INDEX=https://pypi.tuna.tsinghua.edu.cn/simple/
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
-    HF_HUB_OFFLINE=1 \
-    HF_DATASETS_OFFLINE=1 \
+    HF_ENDPOINT=https://hf-mirror.com \
+    HF_HUB_ENABLE_HF_TRANSFER=0 \
     TOKENIZERS_PARALLELISM=false \
     PATH=/usr/local/bin:$PATH
 
