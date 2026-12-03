@@ -38,6 +38,9 @@ PHASES = [
     ("sft", 11, ["/workspace/src/finetune/train_sft.py"], {
         "RUN_NAME": "sft_lora", "OUTPUT_DIR": "/output/sft_lora",
         "MODEL_PATH": "/data/Qwen2.5-7B-Instruct",
+        # prompt/completion columns in lm-eval's own gsm8k format, so the
+        # training contract matches the evaluation contract byte for byte
+        "DATASET_DIR": "/data/gsm8k_sft_pt",
     }),
     ("finetuned", 12, ["/workspace/src/eval/evaluate.py"], {
         "LABEL": "finetuned", "OUT_DIR": "/output/finetuned",

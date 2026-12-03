@@ -32,7 +32,7 @@ from common.config import (DATASET_PREFIX, EPOCHS, GRAD_ACCUM,  # noqa: E402
 from common.io_utils import fail, log, stage_model, write_json  # noqa: E402
 
 DEFAULT_LOCAL_MODEL = f"/tmp/model/{MODEL_PREFIX}"
-DEFAULT_DATASET = f"/data/{DATASET_PREFIX}"
+DEFAULT_DATASET = os.environ.get("DATASET_DIR", f"/data/{DATASET_PREFIX}")
 DEFAULT_OUTPUT = f"/output/sft_lora"
 
 
@@ -138,13 +138,14 @@ def main() -> int:
             gradient_checkpointing_kwargs={"use_reentrant": False},
             max_length=MAX_SEQ_LEN,
             packing=False,
-            # Train on the `messages` column with assistant_only_loss: only the
-            # assistant turn contributes to the loss. Using the pre-rendered
-            # `text` column with completion_only_loss=False also back-propagates
-            # through the system prompt and the question, which trains the model
-            # to reproduce the prompt instead of solving it -- measured effect:
-            # GSM8K 79.61% -> 75.44% (delta -4.17pp, z=2.57).
-            assistant_only_loss=True,
+            # The dataset carries `prompt`/`completion` columns in lm-eval's own
+            # gsm8k format, so trl takes the prompt-completion path and
+            # completion_only_loss restricts supervision to the answer tokens.
+            # Both ChatML variants regressed (79.61 -> 75.44 with full-sequence
+            # loss, 79.61 -> 74.30 with assistant-only loss) because the model
+            # learned a reply contract the evaluator never triggers; this keeps
+            # the training contract identical to the eval contract.
+            completion_only_loss=True,
             seed=42,
             dataloader_num_workers=2,
         )
@@ -161,25 +162,33 @@ def main() -> int:
         metrics = {k: v for k, v in trainer.state.log_history[-1].items()}
         log(f"train finished in {train_time:.0f}s: {json.dumps(metrics, default=str)}")
 
-        # assistant_only_loss is only honoured for conversational data; if the
-        # trainer silently fell back to full-sequence loss, mean_token_accuracy
-        # would be inflated by easy prompt tokens. Assert the mask really
-        # restricted supervision rather than trusting the config flag.
+        # completion_only_loss only takes effect on prompt-completion data. If the
+        # trainer fell back to full-sequence loss, mean_token_accuracy would be
+        # inflated by the (trivially predictable) prompt tokens while the model
+        # learned nothing useful about the answer. Assert the mask really
+        # restricted supervision instead of trusting the config flag.
         try:
             sample = trainer.train_dataset[0]
             labels = sample.get("labels")
             supervised = sum(1 for x in labels if x != -100) if labels else None
             total = len(labels) if labels else None
             log(f"supervision check: {supervised}/{total} non-masked label positions")
+            prompt_tokens = len(trainer.processing_class(
+                ds[0]["prompt"], add_special_tokens=False)["input_ids"])
+            log(f"prompt tokens for row 0: {prompt_tokens}")
             if supervised is None:
                 log("WARNING: no labels column on the prepared dataset; cannot prove "
-                    "assistant-only masking took effect")
+                    "completion-only masking took effect")
             elif total and supervised / total > 0.9:
                 raise RuntimeError(
-                    f"{supervised}/{total} labels are unmasked: assistant_only_loss did not "
-                    "restrict supervision to the assistant turn, so the model is being "
+                    f"{supervised}/{total} labels are unmasked: completion_only_loss did "
+                    "not restrict supervision to the completion, so the model is being "
                     "trained on the prompt as well")
-        except (IndexError, TypeError, AttributeError) as exc:
+            elif total and supervised >= prompt_tokens:
+                raise RuntimeError(
+                    f"{supervised} supervised positions >= {prompt_tokens} prompt tokens: "
+                    "the prompt is still part of the loss")
+        except (IndexError, TypeError, AttributeError, KeyError) as exc:
             log(f"supervision check unavailable ({type(exc).__name__}: {exc})")
 
         # ---- adapter FIRST, then merge
